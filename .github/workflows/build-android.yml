@@ -21,8 +21,7 @@ jobs:
       - name: Install dependencies and prepare Capacitor Android
         run: |
           npm install
-          mkdir -p www
-          cp -n indice.html www/
+          [ -f indice.html ] && cp indice.html www/
           if [ ! -d "android" ]; then
             npx cap add android
           fi
