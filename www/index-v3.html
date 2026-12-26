@@ -1,0 +1,1460 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control de Gastos, Pagos Fijos y Metas (Bs. / USD)</title>
+  <!-- Librerías opcionales para exportar PDF y Excel reales (fallback integrado si no hay internet) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js" defer></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #0b1220;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --accent-2: #38bdf8;
+      --danger: #ef4444;
+      --warn: #eab308;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 84px; }
+    header {
+      position: sticky; top: 0; z-index: 10;
+      background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border); padding: 12px 14px;
+    }
+    .top-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .brand { display: flex; align-items: center; gap: 8px; }
+    .logo-badge {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);
+      flex-shrink: 0;
+    }
+    .fx-box { display: flex; align-items: center; gap: 5px; font-size: 13px; }
+    .fx-box input { width: 76px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card-2); color: var(--text); }
+    main { max-width: 720px; margin: 12px auto; padding: 0 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; margin-bottom: 12px;
+    }
+    h1 { font-size: 17px; margin: 0; }
+    h2 { font-size: 15px; margin: 0 0 10px; }
+    .hero-num { font-size: 24px; font-weight: 700; margin: 4px 0; color: var(--accent); }
+    .sub { color: var(--muted); font-size: 13px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+    .full { grid-column: 1 / -1; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+    input, select, button {
+      width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card-2); color: var(--text); font-size: 14px;
+    }
+    button {
+      background: var(--accent); color: #052e16; font-weight: 700; border: none; cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    button.secondary { background: #334155; color: var(--text); }
+    button.info { background: var(--accent-2); color: #082f49; }
+    button.warn-btn { background: var(--warn); color: #422006; }
+    .row-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid rgba(148,163,184,0.15);
+    }
+    .row-item:last-child { border-bottom: none; }
+    .pill { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: #0f172a; color: var(--accent-2); }
+    .pill-paid { background: #052e16; color: #4ade80; }
+    .pill-due { background: #422006; color: #facc15; }
+    .pill-soon { background: #78350f; color: #fdba74; border: 1px solid #f59e0b; }
+    .pill-late { background: #450a0a; color: #f87171; }
+    .neg { color: var(--danger); font-weight: 700; }
+    .pos { color: var(--accent); font-weight: 700; }
+    .bar-wrap { height: 8px; background: var(--card-2); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .bar-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+    nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 20;
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      background: var(--card); border-top: 1px solid var(--border);
+    }
+    nav button { border-radius: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 12px 2px; position: relative; }
+    nav button.active { color: var(--text); border-top: 2px solid var(--danger); }
+    .nav-badge {
+      position: absolute; top: 6px; right: 16%;
+      background: var(--warn); color: #422006;
+      font-size: 10px; font-weight: 800; padding: 1px 5px;
+      border-radius: 999px; min-width: 16px; text-align: center;
+      display: none;
+    }
+    .nav-badge.show { display: inline-block; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .mini-btn { width: auto; padding: 5px 8px; font-size: 11px; border-radius: 7px; }
+    .mini-edit { background: #1e3a8a; color: #dbeafe; }
+    .mini-del { background: #450a0a; color: #fecaca; }
+    .mini-ok { background: #14532d; color: #bbf7d0; }
+    .hist-box {
+      margin-top: 8px; padding: 8px; border-radius: 8px;
+      background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(51, 65, 85, 0.6);
+    }
+    .hist-item {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; padding: 4px 0; border-bottom: 1px solid rgba(148,163,184,0.1);
+    }
+    .hist-item:last-child { border-bottom: none; }
+
+    /* Banner de Alerta de Pagos Próximos (<= 2 días) */
+    .alert-banner {
+      background: rgba(234, 179, 8, 0.14);
+      border: 1px solid rgba(234, 179, 8, 0.55);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .alert-banner.show { display: block; }
+    .alert-title {
+      font-size: 13px; font-weight: 700; color: #fde047;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 4px;
+    }
+    .alert-list { font-size: 12px; color: #fef08a; margin: 0; padding-left: 16px; }
+    .alert-list li { margin: 2px 0; }
+
+    /* Estilos del Calendario de Pagos Fijos */
+    .cal-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+    }
+    .cal-header button { width: auto; padding: 6px 12px; font-size: 13px; }
+    .cal-title { font-weight: 700; font-size: 15px; text-transform: capitalize; }
+    .cal-grid {
+      display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+    }
+    .cal-weekday {
+      text-align: center; font-size: 11px; color: var(--muted); padding-bottom: 4px; font-weight: 600;
+    }
+    .cal-day {
+      background: var(--card-2); border: 1px solid rgba(51, 65, 85, 0.6);
+      border-radius: 8px; min-height: 46px; padding: 4px;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      cursor: pointer; font-size: 12px; transition: border-color 0.15s;
+    }
+    .cal-day:hover { border-color: var(--accent-2); }
+    .cal-day.empty { background: transparent; border-color: transparent; cursor: default; }
+    .cal-day.today { border: 1px solid var(--accent-2); background: rgba(56, 189, 248, 0.12); }
+    .cal-day.selected { border: 2px solid var(--accent); }
+    .cal-dots { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
+    .cal-dot { width: 6px; height: 6px; border-radius: 50%; }
+    .dot-paid { background: var(--accent); }
+    .dot-due { background: var(--warn); }
+    .dot-soon { background: #f97316; }
+    .dot-late { background: var(--danger); }
+
+    @media print {
+      body { background: #fff; color: #000; padding-bottom: 0; }
+      header, nav, .mini-btn, .grid-3, .alert-banner, #tab-accounts .card:last-child, #tab-tx .card:not(:last-child), #tab-goals .card:first-child, #tab-fixed .card:first-child, #tab-reports .card:last-child { display: none !important; }
+      .tab { display: block !important; }
+      .card { background: #fff; border-color: #cbd5e1; color: #000; }
+      .sub { color: #475569; }
+    }
+  </style>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+</head>
+<body>
+  <header>
+    <div class="top-row">
+      <div class="brand">
+        <div class="logo-badge" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/>
+            <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>
+          </svg>
+        </div>
+        <h1>Finanzas Bs. / USD</h1>
+      </div>
+      <div class="fx-box">
+        <span>Tasa:</span>
+        <input id="fxInput" type="number" step="0.01" min="0.01" value="50.00" />
+        <button type="button" style="width:auto;padding:6px 9px;" onclick="updateFx()">OK</button>
+        <button type="button" id="btnFetchFx" class="info" style="width:auto;padding:6px 9px;font-size:12px;" onclick="fetchDailyRate()" title="Consultar tasa BCV del día">Hoy</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ALERTA GLOBAL DE PAGOS PRÓXIMOS (FALTAN 2 DÍAS O MENOS) -->
+    <div id="upcomingAlertBanner" class="alert-banner" role="alert">
+      <div class="alert-title">
+        <span>⚠️ Alerta: Pagos fijos por vencer (próximos 2 días)</span>
+        <button type="button" class="mini-btn warn-btn" onclick="goToFixedTab()">Ver Pagos</button>
+      </div>
+      <ul id="upcomingAlertList" class="alert-list"></ul>
+    </div>
+
+    <!-- TAB 1: CUENTAS -->
+    <section id="tab-accounts" class="tab active">
+      <div class="card">
+        <div class="sub">Patrimonio consolidado</div>
+        <div id="totalUsd" class="hero-num">$0.00</div>
+        <div id="totalVes" class="sub">Bs. 0.00</div>
+      </div>
+
+      <div class="card">
+        <h2>Cuentas separadas</h2>
+        <div id="accountsList"></div>
+      </div>
+
+      <div class="card">
+        <h2>Nueva cuenta</h2>
+        <div class="grid">
+          <div class="full">
+            <label for="accName">Nombre</label>
+            <input id="accName" placeholder="Ej. Efectivo USD, Banco Bs., Zinli" />
+          </div>
+          <div>
+            <label for="accCurrency">Moneda</label>
+            <select id="accCurrency">
+              <option value="USD">USD</option>
+              <option value="VES">VES (Bs.)</option>
+            </select>
+          </div>
+          <div>
+            <label for="accOpening">Saldo inicial</label>
+            <input id="accOpening" type="number" step="0.01" value="0" />
+          </div>
+          <div class="full">
+            <button type="button" onclick="addAccount()">Crear cuenta</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: MOVIMIENTOS -->
+    <section id="tab-tx" class="tab">
+      <div class="card">
+        <h2>Registrar movimiento</h2>
+        <div class="grid">
+          <div>
+            <label for="txType">Tipo</label>
+            <select id="txType">
+              <option value="expense">Gasto</option>
+              <option value="income">Ingreso</option>
+            </select>
+          </div>
+          <div>
+            <label for="txAccount">Cuenta</label>
+            <select id="txAccount"></select>
+          </div>
+          <div>
+            <label for="txCategory">Categoría</label>
+            <input id="txCategory" value="Mercado" list="catSuggestions" />
+            <datalist id="catSuggestions">
+              <option value="Mercado"></option>
+              <option value="Servicios"></option>
+              <option value="Transporte"></option>
+              <option value="Salud"></option>
+              <option value="Comida"></option>
+              <option value="Sueldo"></option>
+              <option value="Alquiler"></option>
+              <option value="Internet"></option>
+              <option value="Teléfono"></option>
+            </datalist>
+          </div>
+          <div>
+            <label for="txAmount">Monto</label>
+            <input id="txAmount" type="number" step="0.01" min="0.01" />
+          </div>
+          <div class="full">
+            <label for="txNote">Nota</label>
+            <input id="txNote" placeholder="Detalle opcional" />
+          </div>
+          <div class="full">
+            <button type="button" onclick="addTx()">Guardar movimiento</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Transferencia (con conversión)</h2>
+        <div class="grid">
+          <div>
+            <label for="trFrom">Desde</label>
+            <select id="trFrom"></select>
+          </div>
+          <div>
+            <label for="trTo">Hacia</label>
+            <select id="trTo"></select>
+          </div>
+          <div class="full">
+            <label for="trAmount">Monto origen</label>
+            <input id="trAmount" type="number" step="0.01" min="0.01" />
+          </div>
+          <div class="full">
+            <button type="button" class="info" onclick="doTransfer()">Transferir</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Últimos movimientos</h2>
+        <div class="grid-3">
+          <input id="filterSearch" type="search" placeholder="Buscar..." oninput="renderAll()" />
+          <select id="filterAccount" onchange="renderAll()">
+            <option value="ALL">Todas las cuentas</option>
+          </select>
+          <select id="filterType" onchange="renderAll()">
+            <option value="ALL">Todos los tipos</option>
+            <option value="expense">Solo Gastos</option>
+            <option value="income">Solo Ingresos</option>
+            <option value="transfer">Transferencias</option>
+          </select>
+        </div>
+        <div id="txList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CALENDARIO DE PAGOS FIJOS -->
+    <section id="tab-fixed" class="tab">
+      <div class="card">
+        <h2>Nuevo pago fijo mensual</h2>
+        <div class="grid">
+          <div class="full">
+            <label for="fixName">Concepto</label>
+            <input id="fixName" placeholder="Ej. Internet Fibra, Alquiler, Teléfono, Condominio" />
+          </div>
+          <div>
+            <label for="fixDay">Día de pago (1-31)</label>
+            <input id="fixDay" type="number" min="1" max="31" value="15" />
+          </div>
+          <div>
+            <label for="fixCategory">Categoría</label>
+            <input id="fixCategory" value="Servicios" list="catSuggestions" />
+          </div>
+          <div>
+            <label for="fixAmount">Monto</label>
+            <input id="fixAmount" type="number" step="0.01" min="0.01" placeholder="25.00" />
+          </div>
+          <div>
+            <label for="fixCurrency">Moneda</label>
+            <select id="fixCurrency">
+              <option value="USD">USD</option>
+              <option value="VES">VES (Bs.)</option>
+            </select>
+          </div>
+          <div class="full">
+            <label for="fixAccount">Cuenta sugerida (para registrar el gasto al pagar)</label>
+            <select id="fixAccount"></select>
+          </div>
+          <div class="full">
+            <button type="button" onclick="addFixedPayment()">Agregar pago fijo</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="cal-header">
+          <button type="button" class="secondary" onclick="changeCalMonth(-1)">&lt; Ant</button>
+          <div class="cal-title" id="calMonthTitle"></div>
+          <button type="button" class="secondary" onclick="changeCalMonth(1)">Sig &gt;</button>
+        </div>
+        <div style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div class="sub" style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;">
+            <span><span class="cal-dot dot-paid" style="display:inline-block;margin-right:3px;"></span>Pagado</span>
+            <span><span class="cal-dot dot-soon" style="display:inline-block;margin-right:3px;"></span>Pronto (≤2d)</span>
+            <span><span class="cal-dot dot-due" style="display:inline-block;margin-right:3px;"></span>Pendiente</span>
+            <span><span class="cal-dot dot-late" style="display:inline-block;margin-right:3px;"></span>Vencido</span>
+          </div>
+          <button type="button" id="btnNotifyPerm" class="mini-btn info" onclick="requestNotifPermission()">Activar alertas</button>
+        </div>
+        <div class="cal-grid" id="calWeekdays"></div>
+        <div class="cal-grid" id="calGrid"></div>
+      </div>
+
+      <div class="card">
+        <h2 id="fixedListTitle">Pagos fijos del mes</h2>
+        <div class="sub" id="fixedSummary" style="margin-bottom:8px;"></div>
+        <div id="fixedList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: METAS -->
+    <section id="tab-goals" class="tab">
+      <div class="card">
+        <h2>Nueva meta de ahorro</h2>
+        <div class="grid">
+          <div class="full">
+            <label for="goalName">Nombre de la meta</label>
+            <input id="goalName" placeholder="Ej. Fondo de emergencia / Equipo" />
+          </div>
+          <div>
+            <label for="goalTarget">Objetivo (USD)</label>
+            <input id="goalTarget" type="number" step="0.01" min="0.01" />
+          </div>
+          <div>
+            <label for="goalSaved">Ahorrado actual (USD)</label>
+            <input id="goalSaved" type="number" step="0.01" value="0" />
+          </div>
+          <div class="full">
+            <label for="goalPlan">Aporte mensual estimado (USD)</label>
+            <input id="goalPlan" type="number" step="0.01" min="0.01" />
+          </div>
+          <div class="full">
+            <button type="button" onclick="addGoal()">Agregar meta</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Tiempo estimado por meta</h2>
+        <div id="goalsList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: REPORTES -->
+    <section id="tab-reports" class="tab">
+      <div class="card">
+        <h2>Presupuestos mensuales por categoría (USD)</h2>
+        <p class="sub">Controla tus gastos del mes actual (<span id="currentMonthLabel"></span>).</p>
+        <div class="grid" style="margin-bottom: 10px;">
+          <div>
+            <label for="budCategory">Categoría</label>
+            <input id="budCategory" placeholder="Ej. Mercado" list="catSuggestions" />
+          </div>
+          <div>
+            <label for="budLimit">Límite mensual (USD)</label>
+            <input id="budLimit" type="number" step="0.01" min="1" placeholder="150" />
+          </div>
+          <div class="full">
+            <button type="button" onclick="saveBudget()">Guardar presupuesto</button>
+          </div>
+        </div>
+        <div id="budgetsList"></div>
+      </div>
+
+      <div class="card">
+        <h2>Exportar y respaldar</h2>
+        <p class="sub">Exporta tus datos reales a <strong>Excel (.xlsx)</strong> o <strong>PDF (.pdf)</strong>. Todo se guarda localmente en tu navegador (<code>localStorage</code>).</p>
+        <div class="btn-group">
+          <button type="button" onclick="exportExcel()">Exportar Excel (.xlsx)</button>
+          <button type="button" class="info" onclick="exportPDF()">Exportar PDF (.pdf)</button>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="secondary" onclick="exportCSV()">Exportar CSV simple</button>
+          <button type="button" class="secondary" onclick="window.print()">Imprimir vista</button>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="secondary" onclick="exportJSON()">Respaldo JSON</button>
+          <button type="button" class="secondary" onclick="document.getElementById('importFile').click()">Restaurar JSON</button>
+        </div>
+        <input id="importFile" type="file" accept=".json,application/json" style="display:none" onchange="importJSON(event)" />
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button type="button" class="active" onclick="switchTab('accounts', this)">Cuentas</button>
+    <button type="button" onclick="switchTab('tx', this)">Movim.</button>
+    <button type="button" id="navBtnFixed" onclick="switchTab('fixed', this)">Pagos <span id="fixedAlertBadge" class="nav-badge">0</span></button>
+    <button type="button" onclick="switchTab('goals', this)">Metas</button>
+    <button type="button" onclick="switchTab('reports', this)">Reportes</button>
+  </nav>
+
+  <script>
+    const STORAGE_KEY = "finanzas_movil_v1";
+    const NOTIF_LOG_KEY = "finanzas_notifs_sent_v1";
+    const nowDate = new Date();
+    let calYear = nowDate.getFullYear();
+    let calMonth = nowDate.getMonth(); // 0-11
+    let selectedCalDay = null;
+
+    function defaultState() {
+      return {
+        fx: 50,
+        accounts: [
+          { id: 1, name: "Efectivo USD", currency: "USD", opening: 0 },
+          { id: 2, name: "Banco / Pago Móvil Bs.", currency: "VES", opening: 0 },
+          { id: 3, name: "Billetera Digital", currency: "USD", opening: 0 }
+        ],
+        txs: [],
+        goals: [],
+        budgets: [],
+        fixedPayments: []
+      };
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        const base = defaultState();
+        const goals = Array.isArray(parsed.goals) ? parsed.goals.map(g => ({
+          ...g,
+          history: Array.isArray(g.history)
+            ? g.history
+            : (Number(g.saved) > 0 ? [{ id: g.id || Date.now(), date: "Inicial", amount: Number(g.saved) }] : [])
+        })) : base.goals;
+
+        const fixedPayments = Array.isArray(parsed.fixedPayments) ? parsed.fixedPayments.map(f => ({
+          ...f,
+          paidMonths: Array.isArray(f.paidMonths) ? f.paidMonths : []
+        })) : [];
+
+        return {
+          fx: Number(parsed.fx) > 0 ? Number(parsed.fx) : base.fx,
+          accounts: Array.isArray(parsed.accounts) ? parsed.accounts : base.accounts,
+          txs: Array.isArray(parsed.txs) ? parsed.txs : base.txs,
+          goals,
+          budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
+          fixedPayments
+        };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    let state = loadState();
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        // Ignorar si el almacenamiento está lleno o bloqueado
+      }
+    }
+
+    function getFx() {
+      const v = parseFloat(document.getElementById("fxInput").value);
+      return v && v > 0 ? v : (Number(state.fx) > 0 ? Number(state.fx) : 50);
+    }
+
+    function updateFx() {
+      const v = parseFloat(document.getElementById("fxInput").value);
+      if (!v || v <= 0) return alert("Ingresa una tasa válida mayor a 0.");
+      state.fx = v;
+      saveState();
+      renderAll();
+    }
+
+    async function fetchDailyRate() {
+      const btn = document.getElementById("btnFetchFx");
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "...";
+      try {
+        const res = await fetch("https://ve.dolarapi.com/v1/dolares/oficial");
+        if (!res.ok) throw new Error("Error de red");
+        const data = await res.json();
+        const rate = Number(data.promedio || data.venta || data.compra);
+        if (rate && rate > 0) {
+          state.fx = Math.round(rate * 100) / 100;
+          saveState();
+          renderAll();
+          alert(`Tasa oficial BCV actualizada: Bs. ${state.fx.toFixed(2)}`);
+        } else {
+          throw new Error("Tasa inválida");
+        }
+      } catch {
+        alert("No se pudo consultar la tasa automáticamente. Verifica tu conexión o ingrésala manualmente.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab").forEach(el => el.classList.remove("active"));
+      document.querySelectorAll("nav button").forEach(el => el.classList.remove("active"));
+      const target = document.getElementById("tab-" + name);
+      if (target) target.classList.add("active");
+      if (btn) btn.classList.add("active");
+    }
+
+    function goToFixedTab() {
+      switchTab("fixed", document.getElementById("navBtnFixed"));
+    }
+
+    function accountBalance(accId) {
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return 0;
+      let bal = Number(acc.opening || 0);
+      for (const t of state.txs) {
+        if (t.accountId !== accId) continue;
+        if (t.type === "income" || t.type === "transfer_in") bal += Number(t.amount || 0);
+        if (t.type === "expense" || t.type === "transfer_out") bal -= Number(t.amount || 0);
+      }
+      return Math.round(bal * 100) / 100;
+    }
+
+    function toUSD(amount, currency, fx) {
+      return currency === "USD" ? amount : amount / fx;
+    }
+
+    function toVES(amount, currency, fx) {
+      return currency === "VES" ? amount : amount * fx;
+    }
+
+    function addAccount() {
+      const name = document.getElementById("accName").value.trim();
+      const currency = document.getElementById("accCurrency").value;
+      const opening = parseFloat(document.getElementById("accOpening").value || "0") || 0;
+      if (!name) return alert("Escribe un nombre para la cuenta.");
+      state.accounts.push({ id: Date.now(), name, currency, opening });
+      saveState();
+      document.getElementById("accName").value = "";
+      document.getElementById("accOpening").value = "0";
+      renderAll();
+    }
+
+    function editAccount(id) {
+      const acc = state.accounts.find(a => a.id === id);
+      if (!acc) return;
+      const newName = prompt("Nuevo nombre de la cuenta:", acc.name);
+      if (newName === null) return;
+      const cleanName = newName.trim();
+      if (!cleanName) return alert("El nombre no puede estar vacío.");
+      const newOpeningRaw = prompt(`Saldo inicial (${acc.currency}):`, acc.opening);
+      if (newOpeningRaw === null) return;
+      const newOpening = parseFloat(newOpeningRaw);
+      if (isNaN(newOpening)) return alert("Monto inválido.");
+      acc.name = cleanName;
+      acc.opening = newOpening;
+      saveState();
+      renderAll();
+    }
+
+    function deleteAccount(id) {
+      const acc = state.accounts.find(a => a.id === id);
+      if (!acc) return;
+      if (!confirm(`¿Eliminar la cuenta "${acc.name}"? También se borrarán sus movimientos asociados.`)) return;
+      state.accounts = state.accounts.filter(a => a.id !== id);
+      state.txs = state.txs.filter(t => t.accountId !== id);
+      saveState();
+      renderAll();
+    }
+
+    function addTx() {
+      const fx = getFx();
+      const type = document.getElementById("txType").value;
+      const accountId = Number(document.getElementById("txAccount").value);
+      const category = document.getElementById("txCategory").value.trim() || "General";
+      const amount = parseFloat(document.getElementById("txAmount").value);
+      const note = document.getElementById("txNote").value.trim();
+      if (!accountId) return alert("Crea o selecciona una cuenta.");
+      if (!amount || amount <= 0) return alert("Ingresa un monto válido.");
+      state.txs.unshift({
+        id: Date.now(),
+        date: new Date().toISOString().slice(0, 10),
+        accountId, type, category, amount, fx, note
+      });
+      saveState();
+      document.getElementById("txAmount").value = "";
+      document.getElementById("txNote").value = "";
+      renderAll();
+    }
+
+    function editTx(id) {
+      const t = state.txs.find(x => x.id === id);
+      if (!t) return;
+      const newCat = prompt("Categoría:", t.category);
+      if (newCat === null) return;
+      const newAmtRaw = prompt("Monto:", t.amount);
+      if (newAmtRaw === null) return;
+      const newAmt = parseFloat(newAmtRaw);
+      if (!newAmt || newAmt <= 0) return alert("Monto inválido.");
+      const newNote = prompt("Nota:", t.note || "");
+      if (newNote === null) return;
+
+      t.category = newCat.trim() || "General";
+      t.amount = newAmt;
+      t.note = newNote.trim();
+      saveState();
+      renderAll();
+    }
+
+    function deleteTx(id) {
+      if (!confirm("¿Eliminar este movimiento?")) return;
+      state.txs = state.txs.filter(t => t.id !== id);
+      saveState();
+      renderAll();
+    }
+
+    function doTransfer() {
+      const fx = getFx();
+      const srcId = Number(document.getElementById("trFrom").value);
+      const dstId = Number(document.getElementById("trTo").value);
+      const amtSrc = parseFloat(document.getElementById("trAmount").value);
+      if (srcId === dstId) return alert("Selecciona cuentas distintas.");
+      if (!amtSrc || amtSrc <= 0) return alert("Monto inválido.");
+      const src = state.accounts.find(a => a.id === srcId);
+      const dst = state.accounts.find(a => a.id === dstId);
+      if (!src || !dst) return alert("Cuentas no encontradas.");
+      const amtDst = src.currency === dst.currency
+        ? amtSrc
+        : (dst.currency === "USD" ? toUSD(amtSrc, src.currency, fx) : toVES(amtSrc, src.currency, fx));
+      const today = new Date().toISOString().slice(0, 10);
+      const now = Date.now();
+      state.txs.unshift(
+        { id: now + 1, date: today, accountId: srcId, type: "transfer_out", category: "Transferencia", amount: amtSrc, fx, note: "Hacia " + dst.name },
+        { id: now + 2, date: today, accountId: dstId, type: "transfer_in", category: "Transferencia", amount: Math.round(amtDst * 100) / 100, fx, note: "Desde " + src.name }
+      );
+      saveState();
+      document.getElementById("trAmount").value = "";
+      renderAll();
+    }
+
+    /* ========= PAGOS FIJOS, CALENDARIO Y ALERTAS (<= 2 DÍAS) ========= */
+    function getCalMonthKey() {
+      return `${calYear}-${String(calMonth + 1).padStart(2, "0")}`;
+    }
+
+    function changeCalMonth(delta) {
+      calMonth += delta;
+      if (calMonth < 0) { calMonth = 11; calYear--; }
+      if (calMonth > 11) { calMonth = 0; calYear++; }
+      selectedCalDay = null;
+      renderCalendarAndFixed();
+    }
+
+    function addFixedPayment() {
+      const name = document.getElementById("fixName").value.trim();
+      const day = Math.min(31, Math.max(1, parseInt(document.getElementById("fixDay").value, 10) || 1));
+      const category = document.getElementById("fixCategory").value.trim() || "Servicios";
+      const amount = parseFloat(document.getElementById("fixAmount").value);
+      const currency = document.getElementById("fixCurrency").value;
+      const accountId = Number(document.getElementById("fixAccount").value) || null;
+      if (!name || !amount || amount <= 0) return alert("Completa el concepto y el monto del pago fijo.");
+      state.fixedPayments.push({
+        id: Date.now(),
+        name,
+        day,
+        category,
+        amount: Math.round(amount * 100) / 100,
+        currency,
+        accountId,
+        paidMonths: []
+      });
+      saveState();
+      document.getElementById("fixName").value = "";
+      document.getElementById("fixAmount").value = "";
+      renderAll();
+    }
+
+    function deleteFixedPayment(id) {
+      if (!confirm("¿Eliminar este pago fijo del calendario?")) return;
+      state.fixedPayments = state.fixedPayments.filter(f => f.id !== id);
+      saveState();
+      renderAll();
+    }
+
+    function toggleFixedPaid(id) {
+      const f = state.fixedPayments.find(x => x.id === id);
+      if (!f) return;
+      if (!Array.isArray(f.paidMonths)) f.paidMonths = [];
+      const mk = getCalMonthKey();
+      const isPaid = f.paidMonths.includes(mk);
+      if (isPaid) {
+        f.paidMonths = f.paidMonths.filter(m => m !== mk);
+        saveState();
+        renderAll();
+        return;
+      }
+
+      f.paidMonths.push(mk);
+      const acc = state.accounts.find(a => a.id === f.accountId) || state.accounts[0];
+      if (acc && confirm(`¿Deseas registrar automáticamente el gasto "${f.name}" en la cuenta "${acc.name}"?`)) {
+        const fx = getFx();
+        const amtInAcc = acc.currency === f.currency
+          ? f.amount
+          : (acc.currency === "USD" ? toUSD(f.amount, f.currency, fx) : toVES(f.amount, f.currency, fx));
+        state.txs.unshift({
+          id: Date.now(),
+          date: new Date().toISOString().slice(0, 10),
+          accountId: acc.id,
+          type: "expense",
+          category: f.category || "Servicios",
+          amount: Math.round(amtInAcc * 100) / 100,
+          fx,
+          note: `Pago fijo: ${f.name} (${mk})`
+        });
+      }
+      saveState();
+      renderAll();
+    }
+
+    function getDaysUntilDue(day, year, month) {
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const dueDay = Math.min(day, daysInMonth);
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const dueStart = new Date(year, month, dueDay);
+      return Math.round((dueStart - todayStart) / 86400000);
+    }
+
+    function getFixedStatus(f, monthKey, daysInMonth, year = calYear, month = calMonth) {
+      const paid = Array.isArray(f.paidMonths) && f.paidMonths.includes(monthKey);
+      if (paid) return "paid";
+      const diffDays = getDaysUntilDue(f.day, year, month);
+      if (diffDays < 0) return "late";
+      if (diffDays <= 2) return "soon"; // Alerta cuando faltan 2 días, 1 día o es hoy
+      return "due";
+    }
+
+    function getUpcomingAlerts() {
+      const today = new Date();
+      const alerts = [];
+      // Revisar mes actual y mes siguiente (útil a fin de mes, ej. 30/31)
+      const checks = [
+        { y: today.getFullYear(), m: today.getMonth() },
+        { y: today.getMonth() === 11 ? today.getFullYear() + 1 : today.getFullYear(), m: (today.getMonth() + 1) % 12 }
+      ];
+      for (const c of checks) {
+        const mk = `${c.y}-${String(c.m + 1).padStart(2, "0")}`;
+        for (const f of state.fixedPayments) {
+          if (Array.isArray(f.paidMonths) && f.paidMonths.includes(mk)) continue;
+          const diff = getDaysUntilDue(f.day, c.y, c.m);
+          if (diff >= 0 && diff <= 2) {
+            alerts.push({ payment: f, daysLeft: diff, monthKey: mk });
+          }
+        }
+      }
+      return alerts.sort((a, b) => a.daysLeft - b.daysLeft);
+    }
+
+    function updateNotifButton() {
+      const btn = document.getElementById("btnNotifyPerm");
+      if (!btn) return;
+      if (!("Notification" in window)) {
+        btn.style.display = "none";
+        return;
+      }
+      if (Notification.permission === "granted") {
+        btn.textContent = "Alertas activas";
+        btn.className = "mini-btn mini-ok";
+      } else if (Notification.permission === "denied") {
+        btn.textContent = "Alertas bloqueadas";
+        btn.className = "mini-btn secondary";
+      } else {
+        btn.textContent = "Activar alertas";
+        btn.className = "mini-btn info";
+      }
+    }
+
+    function requestNotifPermission() {
+      if (!("Notification" in window)) {
+        return alert("Tu navegador no soporta notificaciones del sistema. Igual verás el banner de alerta dentro de la app.");
+      }
+      Notification.requestPermission().then(perm => {
+        updateNotifButton();
+        if (perm === "granted") {
+          checkAndNotifyUpcoming(true);
+        }
+      });
+    }
+
+    function checkAndNotifyUpcoming(forceShow = false) {
+      const alerts = getUpcomingAlerts();
+      const banner = document.getElementById("upcomingAlertBanner");
+      const listEl = document.getElementById("upcomingAlertList");
+      const badge = document.getElementById("fixedAlertBadge");
+
+      if (alerts.length > 0) {
+        banner.classList.add("show");
+        badge.textContent = String(alerts.length);
+        badge.classList.add("show");
+        listEl.innerHTML = alerts.map(a => {
+          const when = a.daysLeft === 0 ? "VENCE HOY" : (a.daysLeft === 1 ? "Falta 1 día" : "Faltan 2 días");
+          return `<li><strong>${escapeHtml(a.payment.name)}</strong> (${Number(a.payment.amount).toFixed(2)} ${escapeHtml(a.payment.currency)}) — <em>${when}</em></li>`;
+        }).join("");
+
+        // Disparar notificación del sistema si el usuario dio permiso (máx. 1 vez por día por pago)
+        if ("Notification" in window && Notification.permission === "granted") {
+          const todayKey = new Date().toISOString().slice(0, 10);
+          let sent = {};
+          try { sent = JSON.parse(localStorage.getItem(NOTIF_LOG_KEY) || "{}"); } catch { sent = {}; }
+          let changed = false;
+          for (const a of alerts) {
+            const logKey = `${todayKey}_${a.payment.id}_${a.monthKey}`;
+            if (!forceShow && sent[logKey]) continue;
+            const when = a.daysLeft === 0 ? "vence HOY" : (a.daysLeft === 1 ? "vence mañana (falta 1 día)" : "vence en 2 días");
+            try {
+              new Notification("Pago pendiente próximo", {
+                body: `${a.payment.name} (${Number(a.payment.amount).toFixed(2)} ${a.payment.currency}) ${when}.`,
+                tag: logKey
+              });
+              sent[logKey] = true;
+              changed = true;
+            } catch {
+              // Ignorar si el navegador requiere Service Worker para mostrar notificaciones
+            }
+          }
+          if (changed) {
+            try { localStorage.setItem(NOTIF_LOG_KEY, JSON.stringify(sent)); } catch {}
+          }
+        }
+      } else {
+        banner.classList.remove("show");
+        badge.classList.remove("show");
+        listEl.innerHTML = "";
+      }
+      updateNotifButton();
+    }
+
+    function selectCalendarDay(day) {
+      selectedCalDay = selectedCalDay === day ? null : day;
+      renderCalendarAndFixed();
+    }
+
+    function renderCalendarAndFixed() {
+      const monthNames = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+      document.getElementById("calMonthTitle").textContent = `${monthNames[calMonth]} ${calYear}`;
+
+      const weekdays = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];
+      document.getElementById("calWeekdays").innerHTML = weekdays.map(d => `<div class="cal-weekday">${d}</div>`).join("");
+
+      const firstDay = new Date(calYear, calMonth, 1).getDay(); // 0=Dom, 1=Lun
+      const startOffset = (firstDay + 6) % 7; // Ajuste lunes = 0
+      const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+      const monthKey = getCalMonthKey();
+      const today = new Date();
+      const isCurrentMonth = today.getFullYear() === calYear && today.getMonth() === calMonth;
+
+      let gridHtml = "";
+      for (let i = 0; i < startOffset; i++) {
+        gridHtml += `<div class="cal-day empty"></div>`;
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dueToday = state.fixedPayments.filter(f => Math.min(f.day, daysInMonth) === d);
+        const dots = dueToday.map(f => {
+          const st = getFixedStatus(f, monthKey, daysInMonth);
+          return `<span class="cal-dot dot-${st}" title="${escapeHtml(f.name)}"></span>`;
+        }).join("");
+        const cls = ["cal-day"];
+        if (isCurrentMonth && today.getDate() === d) cls.push("today");
+        if (selectedCalDay === d) cls.push("selected");
+        gridHtml += `<div class="${cls.join(" ")}" onclick="selectCalendarDay(${d})">
+          <span>${d}</span>
+          <div class="cal-dots">${dots}</div>
+        </div>`;
+      }
+      document.getElementById("calGrid").innerHTML = gridHtml;
+
+      const fx = getFx();
+      let list = [...state.fixedPayments].sort((a, b) => a.day - b.day);
+      if (selectedCalDay) {
+        document.getElementById("fixedListTitle").textContent = `Pagos del día ${selectedCalDay} (${monthNames[calMonth]})`;
+        list = list.filter(f => Math.min(f.day, daysInMonth) === selectedCalDay);
+      } else {
+        document.getElementById("fixedListTitle").textContent = `Pagos fijos de ${monthNames[calMonth]} ${calYear}`;
+      }
+
+      let totalMonthUsd = 0, pendingUsd = 0;
+      for (const f of state.fixedPayments) {
+        const u = toUSD(Number(f.amount || 0), f.currency, fx);
+        totalMonthUsd += u;
+        if (getFixedStatus(f, monthKey, daysInMonth) !== "paid") pendingUsd += u;
+      }
+      document.getElementById("fixedSummary").textContent =
+        `Total mes: $${totalMonthUsd.toFixed(2)} · Pendiente: $${pendingUsd.toFixed(2)} (Bs. ${toVES(pendingUsd, "USD", fx).toFixed(2)})`;
+
+      const listHtml = list.map(f => {
+        const st = getFixedStatus(f, monthKey, daysInMonth);
+        const diff = getDaysUntilDue(f.day, calYear, calMonth);
+        let badgeText = "Pendiente";
+        let badgeCls = "pill-due";
+        if (st === "paid") { badgeText = "Pagado"; badgeCls = "pill-paid"; }
+        else if (st === "late") { badgeText = "Vencido"; badgeCls = "pill-late"; }
+        else if (st === "soon") {
+          badgeText = diff === 0 ? "Vence hoy" : (diff === 1 ? "Falta 1 día" : "Faltan 2 días");
+          badgeCls = "pill-soon";
+        }
+        const usd = toUSD(Number(f.amount || 0), f.currency, fx);
+        const ves = toVES(Number(f.amount || 0), f.currency, fx);
+        return `<div class="row-item">
+          <div>
+            <strong>${escapeHtml(f.name)}</strong> <span class="pill ${badgeCls}">${badgeText}</span>
+            <div class="sub">Día ${f.day} · ${escapeHtml(f.category)} · ${Number(f.amount).toFixed(2)} ${f.currency}</div>
+            <div class="sub">Eq: $${usd.toFixed(2)} / Bs. ${ves.toFixed(2)}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="mini-btn ${st === 'paid' ? 'secondary' : 'mini-ok'}" onclick="toggleFixedPaid(${f.id})">${st === 'paid' ? 'Desmarcar' : 'Pagar'}</button>
+            <button type="button" class="mini-btn mini-del" onclick="deleteFixedPayment(${f.id})">X</button>
+          </div>
+        </div>`;
+      }).join("");
+      document.getElementById("fixedList").innerHTML = listHtml || '<div class="sub">No hay pagos fijos para mostrar.</div>';
+
+      checkAndNotifyUpcoming(false);
+    }
+
+    /* ========= METAS ========= */
+    function addGoal() {
+      const name = document.getElementById("goalName").value.trim();
+      const target = parseFloat(document.getElementById("goalTarget").value);
+      const saved = Math.max(0, parseFloat(document.getElementById("goalSaved").value || "0") || 0);
+      const plan = parseFloat(document.getElementById("goalPlan").value);
+      if (!name || !target || target <= 0 || !plan || plan <= 0) return alert("Completa los datos de la meta.");
+      const history = saved > 0 ? [{ id: Date.now() + 1, date: new Date().toISOString().slice(0, 10), amount: saved }] : [];
+      state.goals.push({ id: Date.now(), name, target, saved, plan, history });
+      saveState();
+      document.getElementById("goalName").value = "";
+      document.getElementById("goalTarget").value = "";
+      document.getElementById("goalSaved").value = "0";
+      document.getElementById("goalPlan").value = "";
+      renderAll();
+    }
+
+    function abonGoal(id) {
+      const val = parseFloat(prompt("¿Cuánto deseas abonar a esta meta (USD)?", "20"));
+      if (!val || val <= 0) return;
+      const g = state.goals.find(x => x.id === id);
+      if (g) {
+        if (!Array.isArray(g.history)) g.history = [];
+        const cleanVal = Math.round(val * 100) / 100;
+        g.history.unshift({
+          id: Date.now(),
+          date: new Date().toISOString().slice(0, 10),
+          amount: cleanVal
+        });
+        g.saved = Math.round((Number(g.saved || 0) + cleanVal) * 100) / 100;
+        saveState();
+        renderAll();
+      }
+    }
+
+    function deleteGoalContribution(goalId, contribId) {
+      const g = state.goals.find(x => x.id === goalId);
+      if (!g || !Array.isArray(g.history)) return;
+      const item = g.history.find(h => h.id === contribId);
+      if (!item) return;
+      if (!confirm(`¿Eliminar este aporte de $${Number(item.amount).toFixed(2)}?`)) return;
+      g.history = g.history.filter(h => h.id !== contribId);
+      g.saved = Math.max(0, Math.round((Number(g.saved || 0) - Number(item.amount || 0)) * 100) / 100);
+      saveState();
+      renderAll();
+    }
+
+    function deleteGoal(id) {
+      if (!confirm("¿Eliminar esta meta de ahorro completa?")) return;
+      state.goals = state.goals.filter(g => g.id !== id);
+      saveState();
+      renderAll();
+    }
+
+    /* ========= PRESUPUESTOS ========= */
+    function saveBudget() {
+      const cat = document.getElementById("budCategory").value.trim();
+      const limit = parseFloat(document.getElementById("budLimit").value);
+      if (!cat || !limit || limit <= 0) return alert("Ingresa una categoría y un límite válido en USD.");
+      const existing = state.budgets.find(b => b.category.toLowerCase() === cat.toLowerCase());
+      if (existing) {
+        existing.category = cat;
+        existing.limit = Math.round(limit * 100) / 100;
+      } else {
+        state.budgets.push({ id: Date.now(), category: cat, limit: Math.round(limit * 100) / 100 });
+      }
+      saveState();
+      document.getElementById("budCategory").value = "";
+      document.getElementById("budLimit").value = "";
+      renderAll();
+    }
+
+    function deleteBudget(id) {
+      state.budgets = state.budgets.filter(b => b.id !== id);
+      saveState();
+      renderAll();
+    }
+
+    /* ========= RENDER GENERAL ========= */
+    function renderAll() {
+      const fx = Number(state.fx) > 0 ? Number(state.fx) : 50;
+      document.getElementById("fxInput").value = fx.toFixed(2);
+
+      let totalUsd = 0, totalVes = 0;
+      const accHtml = state.accounts.map(a => {
+        const bal = accountBalance(a.id);
+        const usd = toUSD(bal, a.currency, fx);
+        const ves = toVES(bal, a.currency, fx);
+        totalUsd += usd;
+        totalVes += ves;
+        return `<div class="row-item">
+          <div>
+            <strong>${escapeHtml(a.name)}</strong> <span class="pill">${escapeHtml(a.currency)}</span>
+            <div class="sub">Saldo: ${bal.toFixed(2)} ${escapeHtml(a.currency)}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="text-align:right">
+              <div class="${bal < 0 ? 'neg' : 'pos'}">$${usd.toFixed(2)}</div>
+              <div class="sub">Bs. ${ves.toFixed(2)}</div>
+            </div>
+            <button type="button" class="mini-btn mini-edit" onclick="editAccount(${a.id})">Editar</button>
+            <button type="button" class="mini-btn mini-del" onclick="deleteAccount(${a.id})">X</button>
+          </div>
+        </div>`;
+      }).join("");
+      document.getElementById("accountsList").innerHTML = accHtml || '<div class="sub">Sin cuentas</div>';
+      document.getElementById("totalUsd").textContent = "$" + totalUsd.toFixed(2);
+      document.getElementById("totalVes").textContent = `Bs. ${totalVes.toFixed(2)} (Tasa: ${fx.toFixed(2)})`;
+
+      const prevTxAcc = document.getElementById("txAccount").value;
+      const prevFrom = document.getElementById("trFrom").value;
+      const prevTo = document.getElementById("trTo").value;
+      const prevFilterAcc = document.getElementById("filterAccount").value;
+      const prevFixAcc = document.getElementById("fixAccount").value;
+
+      const opts = state.accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)} (${escapeHtml(a.currency)})</option>`).join("");
+      document.getElementById("txAccount").innerHTML = opts;
+      document.getElementById("trFrom").innerHTML = opts;
+      document.getElementById("trTo").innerHTML = opts;
+      document.getElementById("fixAccount").innerHTML = opts;
+      document.getElementById("filterAccount").innerHTML = `<option value="ALL">Todas las cuentas</option>` + opts;
+
+      if (prevTxAcc && state.accounts.some(a => String(a.id) === prevTxAcc)) document.getElementById("txAccount").value = prevTxAcc;
+      if (prevFrom && state.accounts.some(a => String(a.id) === prevFrom)) document.getElementById("trFrom").value = prevFrom;
+      if (prevTo && state.accounts.some(a => String(a.id) === prevTo)) document.getElementById("trTo").value = prevTo;
+      if (prevFixAcc && state.accounts.some(a => String(a.id) === prevFixAcc)) document.getElementById("fixAccount").value = prevFixAcc;
+      if (prevFilterAcc && (prevFilterAcc === "ALL" || state.accounts.some(a => String(a.id) === prevFilterAcc))) {
+        document.getElementById("filterAccount").value = prevFilterAcc;
+      }
+
+      const searchQ = (document.getElementById("filterSearch").value || "").toLowerCase().trim();
+      const fAcc = document.getElementById("filterAccount").value;
+      const fType = document.getElementById("filterType").value;
+
+      const filteredTxs = state.txs.filter(t => {
+        if (fAcc !== "ALL" && String(t.accountId) !== fAcc) return false;
+        if (fType === "expense" && t.type !== "expense") return false;
+        if (fType === "income" && t.type !== "income") return false;
+        if (fType === "transfer" && !t.type.startsWith("transfer")) return false;
+        if (searchQ) {
+          const hay = `${t.category} ${t.note || ""} ${t.date}`.toLowerCase();
+          if (!hay.includes(searchQ)) return false;
+        }
+        return true;
+      });
+
+      const txHtml = filteredTxs.slice(0, 60).map(t => {
+        const acc = state.accounts.find(a => a.id === t.accountId);
+        const isNeg = t.type === "expense" || t.type === "transfer_out";
+        const txFx = Number(t.fx) > 0 ? Number(t.fx).toFixed(2) : fx.toFixed(2);
+        return `<div class="row-item">
+          <div>
+            <strong>${escapeHtml(t.category)}</strong> <span class="sub">· ${escapeHtml(acc ? acc.name : '')} · ${escapeHtml(t.date)}</span>
+            <div class="sub">${escapeHtml(t.note || '')} (Tasa ${txFx})</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="${isNeg ? 'neg' : 'pos'}">${isNeg ? '-' : '+'}${Number(t.amount || 0).toFixed(2)}</span>
+            <button type="button" class="mini-btn mini-edit" onclick="editTx(${t.id})">Editar</button>
+            <button type="button" class="mini-btn mini-del" onclick="deleteTx(${t.id})">X</button>
+          </div>
+        </div>`;
+      }).join("");
+      document.getElementById("txList").innerHTML = txHtml || '<div class="sub">No hay movimientos que coincidan</div>';
+
+      renderCalendarAndFixed();
+
+      const goalHtml = state.goals.map(g => {
+        const target = Math.max(0.01, Number(g.target || 0));
+        const saved = Math.max(0, Number(g.saved || 0));
+        const plan = Math.max(0.01, Number(g.plan || 0));
+        const remUsd = Math.max(0, target - saved);
+        const remVes = toVES(remUsd, "USD", fx);
+        const months = remUsd === 0 ? 0 : (remUsd / plan);
+        const weeks = months * 4.33;
+        const pct = Math.min(100, Math.round((saved / target) * 100));
+        const history = Array.isArray(g.history) ? g.history : [];
+
+        const histHtml = history.length ? `<div class="hist-box">
+          <div class="sub" style="font-size:11px;margin-bottom:4px;">Historial de aportes (${history.length}):</div>
+          ${history.map(h => `<div class="hist-item">
+            <span>${escapeHtml(h.date)} · <strong class="pos">+$${Number(h.amount).toFixed(2)}</strong></span>
+            <button type="button" class="mini-btn mini-del" onclick="deleteGoalContribution(${g.id}, ${h.id})">Borrar</button>
+          </div>`).join("")}
+        </div>` : "";
+
+        return `<div class="row-item" style="flex-direction:column;align-items:stretch;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${escapeHtml(g.name)}</strong>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="pill">${pct}%</span>
+              <button type="button" class="mini-btn mini-del" onclick="deleteGoal(${g.id})">X</button>
+            </div>
+          </div>
+          <div class="sub">$${saved.toFixed(2)} / $${target.toFixed(2)} · Falta $${remUsd.toFixed(2)} (Bs. ${remVes.toFixed(2)})</div>
+          <div class="sub">Estimado: <strong>${months.toFixed(1)} meses</strong> (~${weeks.toFixed(0)} semanas) a $${plan.toFixed(2)}/mes</div>
+          <div class="bar-wrap"><div class="bar-fill" style="width:${pct}%"></div></div>
+          <div style="margin-top:8px;"><button type="button" style="width:auto;padding:6px 12px;font-size:12px;" onclick="abonGoal(${g.id})">+ Abonar</button></div>
+          ${histHtml}
+        </div>`;
+      }).join("");
+      document.getElementById("goalsList").innerHTML = goalHtml || '<div class="sub">Sin metas registradas</div>';
+
+      const currentMonth = new Date().toISOString().slice(0, 7);
+      document.getElementById("currentMonthLabel").textContent = currentMonth;
+
+      const budHtml = state.budgets.map(b => {
+        const spentUsd = state.txs
+          .filter(t => t.type === "expense" && (t.date || "").startsWith(currentMonth) && (t.category || "").toLowerCase() === b.category.toLowerCase())
+          .reduce((acc, t) => {
+            const account = state.accounts.find(a => a.id === t.accountId);
+            const curr = account ? account.currency : "USD";
+            const txRate = Number(t.fx) > 0 ? Number(t.fx) : fx;
+            return acc + toUSD(Number(t.amount || 0), curr, txRate);
+          }, 0);
+
+        const pct = Math.round((spentUsd / b.limit) * 100);
+        const barWidth = Math.min(100, pct);
+        const barColor = pct >= 100 ? "var(--danger)" : (pct >= 80 ? "var(--warn)" : "var(--accent)");
+
+        return `<div class="row-item" style="flex-direction:column;align-items:stretch;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>${escapeHtml(b.category)}</strong>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="sub">$${spentUsd.toFixed(2)} / $${Number(b.limit).toFixed(2)} (${pct}%)</span>
+              <button type="button" class="mini-btn mini-del" onclick="deleteBudget(${b.id})">X</button>
+            </div>
+          </div>
+          <div class="bar-wrap"><div class="bar-fill" style="width:${barWidth}%;background:${barColor}"></div></div>
+        </div>`;
+      }).join("");
+      document.getElementById("budgetsList").innerHTML = budHtml || '<div class="sub">No has configurado presupuestos mensuales</div>';
+    }
+
+    /* ========= EXPORTACIONES REALES (EXCEL Y PDF) ========= */
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function exportExcel() {
+      const fx = getFx();
+      const accountsRows = state.accounts.map(a => {
+        const bal = accountBalance(a.id);
+        return {
+          Cuenta: a.name,
+          Moneda: a.currency,
+          Saldo: bal,
+          "Equivalente USD": Number(toUSD(bal, a.currency, fx).toFixed(2)),
+          "Equivalente Bs.": Number(toVES(bal, a.currency, fx).toFixed(2))
+        };
+      });
+
+      const txRows = state.txs.map(t => {
+        const acc = state.accounts.find(a => a.id === t.accountId);
+        return {
+          Fecha: t.date,
+          Cuenta: acc ? acc.name : "",
+          Tipo: t.type === "income" ? "Ingreso" : t.type === "expense" ? "Gasto" : t.type === "transfer_in" ? "Transferencia (Entrada)" : "Transferencia (Salida)",
+          Categoría: t.category,
+          Monto: t.amount,
+          Moneda: acc ? acc.currency : "",
+          Tasa: t.fx,
+          Nota: t.note || ""
+        };
+      });
+
+      const fixedRows = state.fixedPayments.map(f => ({
+        Concepto: f.name,
+        "Día de pago": f.day,
+        Categoría: f.category,
+        Monto: f.amount,
+        Moneda: f.currency,
+        "Meses pagados": (f.paidMonths || []).join(", ")
+      }));
+
+      if (window.XLSX && window.XLSX.utils) {
+        const wb = window.XLSX.utils.book_new();
+        const wsAcc = window.XLSX.utils.json_to_sheet(accountsRows.length ? accountsRows : [{ Info: "Sin cuentas" }]);
+        const wsTx = window.XLSX.utils.json_to_sheet(txRows.length ? txRows : [{ Info: "Sin movimientos" }]);
+        const wsFix = window.XLSX.utils.json_to_sheet(fixedRows.length ? fixedRows : [{ Info: "Sin pagos fijos" }]);
+        window.XLSX.utils.book_append_sheet(wb, wsAcc, "Cuentas");
+        window.XLSX.utils.book_append_sheet(wb, wsTx, "Movimientos");
+        window.XLSX.utils.book_append_sheet(wb, wsFix, "Pagos Fijos");
+        window.XLSX.writeFile(wb, "finanzas_reporte.xlsx");
+        return;
+      }
+
+      const buildTable = (title, rows) => {
+        if (!rows.length) return `<h3>${title}</h3><p>Sin datos</p>`;
+        const cols = Object.keys(rows[0]);
+        const head = cols.map(c => `<th style="background:#0f172a;color:#ffffff;padding:6px;">${escapeHtml(c)}</th>`).join("");
+        const body = rows.map(r => `<tr>${cols.map(c => `<td style="border:1px solid #cbd5e1;padding:5px;">${escapeHtml(r[c])}</td>`).join("")}</tr>`).join("");
+        return `<h3>${title}</h3><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table><br/>`;
+      };
+      const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+        <head><meta charset="utf-8" /></head><body>
+        ${buildTable("Cuentas (Tasa: " + fx.toFixed(2) + ")", accountsRows)}
+        ${buildTable("Movimientos", txRows)}
+        ${buildTable("Pagos Fijos", fixedRows)}
+        </body></html>`;
+      const blob = new Blob(["\uFEFF" + html], { type: "application/vnd.ms-excel;charset=utf-8;" });
+      triggerDownload(blob, "finanzas_reporte.xls");
+    }
+
+    function exportPDF() {
+      const fx = getFx();
+      if (window.jspdf && window.jspdf.jsPDF) {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+        const todayStr = new Date().toISOString().slice(0, 10);
+
+        doc.setFontSize(16);
+        doc.text("Reporte Financiero (Bs. / USD)", 40, 44);
+        doc.setFontSize(10);
+        doc.setTextColor(100);
+        doc.text(`Fecha: ${todayStr}  |  Tasa BCV: Bs. ${fx.toFixed(2)}`, 40, 62);
+        doc.setTextColor(0);
+
+        let y = 84;
+        doc.setFontSize(12);
+        doc.text("Cuentas y Saldos", 40, y);
+        const accBody = state.accounts.map(a => {
+          const bal = accountBalance(a.id);
+          return [
+            a.name,
+            a.currency,
+            bal.toFixed(2),
+            "$" + toUSD(bal, a.currency, fx).toFixed(2),
+            "Bs. " + toVES(bal, a.currency, fx).toFixed(2)
+          ];
+        });
+        doc.autoTable({
+          startY: y + 8,
+          head: [["Cuenta", "Moneda", "Saldo", "USD", "Bs."]],
+          body: accBody.length ? accBody : [["Sin cuentas", "", "", "", ""]],
+          theme: "striped",
+          headStyles: { fillColor: [15, 23, 42] },
+          margin: { left: 40, right: 40 }
+        });
+
+        y = doc.lastAutoTable.finalY + 24;
+        doc.setFontSize(12);
+        doc.text("Pagos Fijos Mensuales", 40, y);
+        const mk = getCalMonthKey();
+        const fixBody = state.fixedPayments.map(f => [
+          f.name,
+          "Día " + f.day,
+          f.category,
+          `${Number(f.amount).toFixed(2)} ${f.currency}`,
+          (f.paidMonths || []).includes(mk) ? "Pagado" : "Pendiente"
+        ]);
+        doc.autoTable({
+          startY: y + 8,
+          head: [["Concepto", "Día", "Categoría", "Monto", `Estado (${mk})`]],
+          body: fixBody.length ? fixBody : [["Sin pagos fijos", "", "", "", ""]],
+          theme: "striped",
+          headStyles: { fillColor: [15, 23, 42] },
+          margin: { left: 40, right: 40 }
+        });
+
+        y = doc.lastAutoTable.finalY + 24;
+        doc.setFontSize(12);
+        doc.text("Últimos Movimientos", 40, y);
+        const txBody = state.txs.slice(0, 60).map(t => {
+          const acc = state.accounts.find(a => a.id === t.accountId);
+          return [
+            t.date,
+            acc ? acc.name : "",
+            t.type === "income" ? "Ingreso" : t.type === "expense" ? "Gasto" : "Transferencia",
+            t.category,
+            Number(t.amount).toFixed(2),
+            t.note || ""
+          ];
+        });
+        doc.autoTable({
+          startY: y + 8,
+          head: [["Fecha", "Cuenta", "Tipo", "Categoría", "Monto", "Nota"]],
+          body: txBody.length ? txBody : [["Sin movimientos", "", "", "", "", ""]],
+          theme: "striped",
+          headStyles: { fillColor: [15, 23, 42] },
+          margin: { left: 40, right: 40 }
+        });
+
+        doc.save(`finanzas_reporte_${todayStr}.pdf`);
+        return;
+      }
+
+      alert("Para descargar el PDF directo necesitas conexión la primera vez. Abriendo vista de impresión para guardar como PDF.");
+      window.print();
+    }
+
+    function exportCSV() {
+      const rows = [["Fecha","Cuenta","Tipo","Categoria","Monto","Tasa","Nota"]];
+      for (const t of state.txs) {
+        const acc = state.accounts.find(a => a.id === t.accountId);
+        rows.push([t.date, acc ? acc.name : "", t.type, t.category, t.amount, t.fx, t.note || ""]);
+      }
+      const csv = rows.map(r => r.map(v => `"${String(v ?? "").replaceAll('"','""')}"`).join(",")).join("\n");
+      const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+      triggerDownload(blob, "finanzas_movimientos.csv");
+    }
+
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      triggerDownload(blob, "finanzas_respaldo.json");
+    }
+
+    function importJSON(e) {
+      const input = e.target;
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!parsed || typeof parsed !== "object") throw new Error("Formato inválido");
+          const base = defaultState();
+          state = {
+            fx: Number(parsed.fx) > 0 ? Number(parsed.fx) : base.fx,
+            accounts: Array.isArray(parsed.accounts) ? parsed.accounts : base.accounts,
+            txs: Array.isArray(parsed.txs) ? parsed.txs : base.txs,
+            goals: Array.isArray(parsed.goals) ? parsed.goals : base.goals,
+            budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
+            fixedPayments: Array.isArray(parsed.fixedPayments) ? parsed.fixedPayments : []
+          };
+          saveState();
+          renderAll();
+          alert("Respaldo restaurado.");
+        } catch {
+          alert("Archivo JSON inválido.");
+        } finally {
+          input.value = "";
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    renderAll();
+  </script>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
