@@ -1,5 +1,5 @@
 {
   "appId": "com.finanzas.app",
   "appName": "android_finanzas_pwa",
-  "webDir": "."
+  "webDir": "www"
 }
